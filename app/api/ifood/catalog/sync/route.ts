@@ -83,7 +83,22 @@ export async function POST(request: NextRequest) {
       processedCategories: catalog.length
     });
   } catch (error: any) {
-    console.error('[API] Erro interno na sincronização:', error);
-    return NextResponse.json({ status: 'error', message: error.message }, { status: 500 });
+    console.error('[API] Erro interno na sincronização:', {
+      message: error?.message,
+      code: error?.code,
+      details: error?.details,
+      hint: error?.hint,
+      cause: error?.cause,
+      stack: error?.stack,
+    });
+    return NextResponse.json({
+      status: 'error',
+      message: error.message,
+      _debug: {
+        code: error?.code,
+        details: error?.details,
+        hint: error?.hint,
+      }
+    }, { status: 500 });
   }
 }

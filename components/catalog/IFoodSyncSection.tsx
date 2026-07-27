@@ -108,7 +108,11 @@ export function IFoodSyncSection() {
         addLog('error', `Erro ao salvar cardápio: ${syncData.message}`)
       }
     } catch (error) {
-      addLog('error', 'Falha na comunicação com o servidor.')
+      const errorDetail = error instanceof Error
+        ? `${error.message}${error.cause ? ` | Cause: ${JSON.stringify(error.cause)}` : ''}`
+        : String(error);
+      console.error('[iFood Sync] Erro técnico completo:', error);
+      addLog('error', `Falha na comunicação: ${errorDetail}`)
     } finally {
       setLoading(false)
     }

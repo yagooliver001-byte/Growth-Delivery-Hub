@@ -1,11 +1,12 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { Label } from "@/components/ui/label"
 import {
   Dialog,
   DialogContent,
@@ -28,109 +29,132 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { 
   Search, 
   Plus, 
   MoreHorizontal, 
   Building2, 
-  Users, 
   CheckCircle2,
   XCircle,
-  Eye,
   Edit,
-  Trash2
+  Trash2,
+  AlertTriangle,
+  Inbox
 } from "lucide-react"
 import { TableSkeleton } from "@/components/loading-skeleton"
+import { useToast } from "@/hooks/use-toast"
 
 interface Cliente {
   id: string
-  nome: string
-  cnpj: string
-  status: "ativo" | "desativado"
-  responsavel: string
-  lojas: number
-  faturamentoMensal: number
-  ultimoAcesso: string
+  name: string
+  email: string | null
+  phone: string | null
+  status: "active" | "inactive"
+  responsible_id: string | null
+  store_count: number
+  revenue: number
+  created_at: string
+  updated_at: string
+  responsible?: {
+    full_name: string | null
+    email: string | null
+  }
 }
 
-const mockClientes: Cliente[] = [
-  { id: "1", nome: "Pizzaria Bella Napoli", cnpj: "12.345.678/0001-90", status: "ativo", responsavel: "João Silva", lojas: 3, faturamentoMensal: 125000, ultimoAcesso: "Há 2 horas" },
-  { id: "2", nome: "Burger House", cnpj: "23.456.789/0001-01", status: "desativado", responsavel: "Maria Santos", lojas: 1, faturamentoMensal: 45000, ultimoAcesso: "Há 3 dias" },
-  { id: "3", nome: "Sushi Express", cnpj: "34.567.890/0001-12", status: "ativo", responsavel: "João Silva", lojas: 2, faturamentoMensal: 89000, ultimoAcesso: "Há 1 hora" },
-  { id: "4", nome: "Açaí da Terra", cnpj: "45.678.901/0001-23", status: "desativado", responsavel: "Pedro Oliveira", lojas: 1, faturamentoMensal: 32000, ultimoAcesso: "Hoje" },
-  { id: "5", nome: "Churrascaria Gaúcha", cnpj: "56.789.012/0001-34", status: "ativo", responsavel: "Maria Santos", lojas: 2, faturamentoMensal: 156000, ultimoAcesso: "Há 5 horas" },
-  { id: "6", nome: "Padaria Central", cnpj: "67.890.123/0001-45", status: "desativado", responsavel: "Ana Costa", lojas: 1, faturamentoMensal: 28000, ultimoAcesso: "Há 5 dias" },
-  { id: "7", nome: "Cantina Italiana", cnpj: "78.901.234/0001-56", status: "ativo", responsavel: "Pedro Oliveira", lojas: 1, faturamentoMensal: 67000, ultimoAcesso: "Ontem" },
-  { id: "8", nome: "Hot Dog Premium", cnpj: "89.012.345/0001-67", status: "ativo", responsavel: "João Silva", lojas: 1, faturamentoMensal: 18000, ultimoAcesso: "Hoje" },
-]
+interface TeamMember {
+  id: string
+  role: string
+  name: string
+  email: string
+  avatar_url: string | null
+}
 
 const statusConfig = {
-  ativo: { label: "Ativo", color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20", icon: CheckCircle2 },
-  desativado: { label: "Desativado", color: "bg-red-500/10 text-red-500 border-red-500/20", icon: XCircle },
+  active: { label: "Ativo", color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20", icon: CheckCircle2 },
+  inactive: { label: "Inativo", color: "bg-red-500/10 text-red-500 border-red-500/20", icon: XCircle },
 }
 
 export default function ClientesPage() {
-  const STORAGE_KEY = "gdh-clients"
+  const { toast } = useToast()
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [clientes, setClientes] = useState<Cliente[]>([])
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>([])
+  
   const [isClientDialogOpen, setIsClientDialogOpen] = useState(false)
   const [editingClientId, setEditingClientId] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  
   const [clientForm, setClientForm] = useState({
-    nome: "",
-    cnpj: "",
-    responsavel: "",
-    lojas: "1",
-    status: "ativo" as Cliente["status"],
+    name: "",
+    email: "",
+    phone: "",
+    status: "active" as Cliente["status"],
+    responsible_id: "none",
+    store_count: "0",
+    revenue: "0",
   })
-  const [isHydrated, setIsHydrated] = useState(false)
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const stored = localStorage.getItem(STORAGE_KEY)
-      if (stored) {
-        try {
-          const parsed = JSON.parse(stored) as Cliente[]
-          setClientes(parsed)
-        } catch {
-          setClientes(mockClientes)
-        }
+  const fetchData = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const [clientesRes, teamRes] = await Promise.all([
+        fetch('/api/clients'),
+        fetch('/api/team')
+      ])
+      
+      const clientsData = await clientesRes.json()
+      const teamData = await teamRes.json()
+      
+      if (clientsData.status === 'success') {
+        setClientes(clientsData.clients)
       } else {
-        setClientes(mockClientes)
+        throw new Error(clientsData.message || 'Falha ao carregar clientes')
       }
+
+      if (teamData.status === 'success') {
+        setTeamMembers(teamData.team)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao carregar dados.')
+    } finally {
       setLoading(false)
-      setIsHydrated(true)
-    }, 1000)
-    return () => clearTimeout(timer)
+    }
   }, [])
 
   useEffect(() => {
-    if (!isHydrated) return
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(clientes))
-  }, [clientes, isHydrated])
+    void fetchData()
+  }, [fetchData])
 
   const filteredClientes = clientes.filter(cliente =>
-    cliente.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    cliente.responsavel.toLowerCase().includes(searchTerm.toLowerCase())
+    cliente.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (cliente.email ?? '').toLowerCase().includes(searchTerm.toLowerCase())
   )
 
   const stats = {
     total: clientes.length,
-    ativos: clientes.filter(c => c.status === "ativo").length,
-    desativados: clientes.filter(c => c.status === "desativado").length,
-  }
-
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value)
+    ativos: clientes.filter(c => c.status === "active").length,
+    inativos: clientes.filter(c => c.status === "inactive").length,
   }
 
   const resetClientForm = () => {
     setClientForm({
-      nome: "",
-      cnpj: "",
-      responsavel: "",
-      lojas: "1",
-      status: "ativo",
+      name: "",
+      email: "",
+      phone: "",
+      status: "active",
+      responsible_id: "none",
+      store_count: "0",
+      revenue: "0",
     })
     setEditingClientId(null)
   }
@@ -142,57 +166,86 @@ export default function ClientesPage() {
 
   const openEditClientDialog = (cliente: Cliente) => {
     setClientForm({
-      nome: cliente.nome,
-      cnpj: cliente.cnpj,
-      responsavel: cliente.responsavel,
-      lojas: String(cliente.lojas),
+      name: cliente.name,
+      email: cliente.email ?? "",
+      phone: cliente.phone ?? "",
       status: cliente.status,
+      responsible_id: cliente.responsible_id ?? "none",
+      store_count: cliente.store_count.toString(),
+      revenue: cliente.revenue.toString(),
     })
     setEditingClientId(cliente.id)
     setIsClientDialogOpen(true)
   }
 
-  const handleSaveClient = () => {
-    const nome = clientForm.nome.trim()
-    const cnpj = clientForm.cnpj.trim()
-    const responsavel = clientForm.responsavel.trim()
-    const lojas = Number(clientForm.lojas)
+  const handleSaveClient = async () => {
+    const name = clientForm.name.trim()
+    const email = clientForm.email.trim()
+    const phone = clientForm.phone.trim()
 
-    if (!nome || !cnpj || !responsavel || !Number.isFinite(lojas) || lojas < 1) return
+    if (!name) return
 
-    if (editingClientId) {
-      setClientes((current) =>
-        current.map((cliente) =>
-          cliente.id === editingClientId
-            ? {
-                ...cliente,
-                nome,
-                cnpj,
-                responsavel,
-                lojas,
-                status: clientForm.status,
-              }
-            : cliente,
-        ),
-      )
-    } else {
-      setClientes((current) => [
-        {
-          id: crypto.randomUUID(),
-          nome,
-          cnpj,
-          responsavel,
-          lojas,
-          status: clientForm.status,
-          faturamentoMensal: 0,
-          ultimoAcesso: "Agora",
-        },
-        ...current,
-      ])
+    setSaving(true)
+    try {
+      const payload = {
+        id: editingClientId,
+        name,
+        email: email || null,
+        phone: phone || null,
+        status: clientForm.status,
+        responsible_id: clientForm.responsible_id === "none" ? null : clientForm.responsible_id,
+        store_count: parseInt(clientForm.store_count, 10) || 0,
+        revenue: parseFloat(clientForm.revenue) || 0,
+      }
+
+      if (editingClientId) {
+        const res = await fetch('/api/clients', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const data = await res.json()
+        if (data.status !== 'success') throw new Error(data.message)
+        toast({ title: 'Cliente atualizado', description: `${name} foi atualizado com sucesso.` })
+      } else {
+        const res = await fetch('/api/clients', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const data = await res.json()
+        if (data.status !== 'success') throw new Error(data.message)
+        toast({ title: 'Cliente criado', description: `${name} foi cadastrado com sucesso.` })
+      }
+
+      setIsClientDialogOpen(false)
+      resetClientForm()
+      await fetchData()
+    } catch (err) {
+      toast({
+        title: 'Erro ao salvar',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    } finally {
+      setSaving(false)
     }
+  }
 
-    setIsClientDialogOpen(false)
-    resetClientForm()
+  const handleDeleteClient = async (cliente: Cliente) => {
+    try {
+      const res = await fetch(`/api/clients?id=${cliente.id}`, { method: 'DELETE' })
+      const data = await res.json()
+      if (data.status !== 'success') throw new Error(data.message)
+      toast({ title: 'Cliente excluído', description: `${cliente.name} foi removido.` })
+      await fetchData()
+    } catch (err) {
+      toast({
+        title: 'Erro ao excluir',
+        description: err instanceof Error ? err.message : 'Tente novamente.',
+        variant: 'destructive',
+      })
+    }
   }
 
   return (
@@ -237,8 +290,8 @@ export default function ClientesPage() {
                 <XCircle className="h-5 w-5 text-red-500" />
               </div>
               <div>
-                <p className="text-sm text-muted-foreground">Desativados</p>
-                <p className="text-2xl font-bold">{stats.desativados}</p>
+                <p className="text-sm text-muted-foreground">Inativos</p>
+                <p className="text-2xl font-bold">{stats.inativos}</p>
               </div>
             </div>
           </CardContent>
@@ -267,41 +320,68 @@ export default function ClientesPage() {
         </CardHeader>
         <CardContent>
           {loading ? (
-            <TableSkeleton rows={6} columns={7} />
+            <TableSkeleton rows={6} columns={6} />
+          ) : error ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <AlertTriangle className="h-10 w-10 text-red-500 mb-3" />
+              <p className="text-sm text-red-500 mb-2">{error}</p>
+              <Button variant="outline" size="sm" onClick={() => void fetchData()}>
+                Tentar novamente
+              </Button>
+            </div>
+          ) : filteredClientes.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <Inbox className="h-10 w-10 text-muted-foreground mb-3" />
+              <p className="text-sm text-muted-foreground">
+                {searchTerm ? 'Nenhum cliente encontrado para essa busca.' : 'Nenhum cliente cadastrado ainda.'}
+              </p>
+              {!searchTerm && (
+                <Button variant="outline" size="sm" className="mt-3" onClick={openCreateClientDialog}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Cadastrar primeiro cliente
+                </Button>
+              )}
+            </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow className="border-border hover:bg-transparent">
                   <TableHead>Cliente</TableHead>
-                  <TableHead>CNPJ</TableHead>
+                  <TableHead>Contato</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Responsável</TableHead>
-                  <TableHead className="text-center">Lojas</TableHead>
-                  <TableHead className="text-right">Faturamento</TableHead>
+                  <TableHead>Lojas</TableHead>
                   <TableHead className="text-right">Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredClientes.map((cliente) => {
-                  const StatusIcon = statusConfig[cliente.status].icon
+                  const config = statusConfig[cliente.status] ?? statusConfig.active
+                  const StatusIcon = config.icon
                   return (
                     <TableRow key={cliente.id} className="border-border">
                       <TableCell>
-                        <div>
-                          <p className="font-medium">{cliente.nome}</p>
-                          <p className="text-xs text-muted-foreground">{cliente.ultimoAcesso}</p>
+                        <p className="font-medium">{cliente.name}</p>
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex flex-col text-sm">
+                          {cliente.email && <span className="text-muted-foreground">{cliente.email}</span>}
+                          {cliente.phone && <span className="text-muted-foreground">{cliente.phone}</span>}
+                          {!cliente.email && !cliente.phone && <span className="text-muted-foreground">—</span>}
                         </div>
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{cliente.cnpj}</TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={statusConfig[cliente.status].color}>
+                        <Badge variant="outline" className={config.color}>
                           <StatusIcon className="h-3 w-3 mr-1" />
-                          {statusConfig[cliente.status].label}
+                          {config.label}
                         </Badge>
                       </TableCell>
-                      <TableCell>{cliente.responsavel}</TableCell>
-                      <TableCell className="text-center">{cliente.lojas}</TableCell>
-                      <TableCell className="text-right font-medium">{formatCurrency(cliente.faturamentoMensal)}</TableCell>
+                      <TableCell>
+                        {cliente.responsible ? (cliente.responsible.full_name || cliente.responsible.email) : '—'}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="secondary">{cliente.store_count}</Badge>
+                      </TableCell>
                       <TableCell className="text-right">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
@@ -310,15 +390,11 @@ export default function ClientesPage() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="bg-card border-border">
-                            <DropdownMenuItem className="cursor-pointer">
-                              <Eye className="h-4 w-4 mr-2" />
-                              Ver detalhes
-                            </DropdownMenuItem>
                             <DropdownMenuItem className="cursor-pointer" onClick={() => openEditClientDialog(cliente)}>
                               <Edit className="h-4 w-4 mr-2" />
                               Editar
                             </DropdownMenuItem>
-                            <DropdownMenuItem className="cursor-pointer text-red-500 focus:text-red-500">
+                            <DropdownMenuItem className="cursor-pointer text-red-500 focus:text-red-500" onClick={() => handleDeleteClient(cliente)}>
                               <Trash2 className="h-4 w-4 mr-2" />
                               Excluir
                             </DropdownMenuItem>
@@ -341,7 +417,7 @@ export default function ClientesPage() {
           if (!open) resetClientForm()
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingClientId ? "Editar cliente" : "Novo cliente"}</DialogTitle>
             <DialogDescription>
@@ -351,47 +427,103 @@ export default function ClientesPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-3">
-            <Input
-              placeholder="Nome do cliente"
-              value={clientForm.nome}
-              onChange={(e) => setClientForm((current) => ({ ...current, nome: e.target.value }))}
-            />
-            <Input
-              placeholder="CNPJ"
-              value={clientForm.cnpj}
-              onChange={(e) => setClientForm((current) => ({ ...current, cnpj: e.target.value }))}
-            />
-            <Input
-              placeholder="Responsável"
-              value={clientForm.responsavel}
-              onChange={(e) => setClientForm((current) => ({ ...current, responsavel: e.target.value }))}
-            />
-            <Input
-              type="number"
-              min={1}
-              placeholder="Quantidade de lojas"
-              value={clientForm.lojas}
-              onChange={(e) => setClientForm((current) => ({ ...current, lojas: e.target.value }))}
-            />
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <Label htmlFor="name">Nome do cliente <span className="text-red-500">*</span></Label>
+              <Input
+                id="name"
+                placeholder="Ex: Pizzaria Bella Napoli"
+                value={clientForm.name}
+                onChange={(e) => setClientForm((current) => ({ ...current, name: e.target.value }))}
+              />
+            </div>
+            
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="email">E-mail</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  placeholder="contato@empresa.com"
+                  value={clientForm.email}
+                  onChange={(e) => setClientForm((current) => ({ ...current, email: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="phone">Telefone</Label>
+                <Input
+                  id="phone"
+                  placeholder="(11) 99999-9999"
+                  value={clientForm.phone}
+                  onChange={(e) => setClientForm((current) => ({ ...current, phone: e.target.value }))}
+                />
+              </div>
+            </div>
 
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant={clientForm.status === "ativo" ? "default" : "outline"}
-                className="flex-1"
-                onClick={() => setClientForm((current) => ({ ...current, status: "ativo" }))}
+            <div className="space-y-2">
+              <Label>Responsável pela conta</Label>
+              <Select 
+                value={clientForm.responsible_id} 
+                onValueChange={(val) => setClientForm(curr => ({ ...curr, responsible_id: val }))}
               >
-                Ativo
-              </Button>
-              <Button
-                type="button"
-                variant={clientForm.status === "desativado" ? "default" : "outline"}
-                className="flex-1"
-                onClick={() => setClientForm((current) => ({ ...current, status: "desativado" }))}
-              >
-                Desativado
-              </Button>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione um membro da equipe" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Nenhum responsável</SelectItem>
+                  {teamMembers.map(member => (
+                    <SelectItem key={member.id} value={member.id}>
+                      {member.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            
+            <div className="grid grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="store_count">Número de lojas</Label>
+                <Input
+                  id="store_count"
+                  type="number"
+                  min="0"
+                  value={clientForm.store_count}
+                  onChange={(e) => setClientForm((current) => ({ ...current, store_count: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="revenue">Faturamento base (opcional)</Label>
+                <Input
+                  id="revenue"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={clientForm.revenue}
+                  onChange={(e) => setClientForm((current) => ({ ...current, revenue: e.target.value }))}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <Label>Status</Label>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant={clientForm.status === "active" ? "default" : "outline"}
+                  className="flex-1"
+                  onClick={() => setClientForm((current) => ({ ...current, status: "active" }))}
+                >
+                  Ativo
+                </Button>
+                <Button
+                  type="button"
+                  variant={clientForm.status === "inactive" ? "default" : "outline"}
+                  className="flex-1"
+                  onClick={() => setClientForm((current) => ({ ...current, status: "inactive" }))}
+                >
+                  Inativo
+                </Button>
+              </div>
             </div>
           </div>
 
@@ -402,9 +534,9 @@ export default function ClientesPage() {
             <Button
               type="button"
               onClick={handleSaveClient}
-              disabled={!clientForm.nome.trim() || !clientForm.cnpj.trim() || !clientForm.responsavel.trim()}
+              disabled={!clientForm.name.trim() || saving}
             >
-              {editingClientId ? "Salvar alterações" : "Cadastrar cliente"}
+              {saving ? 'Salvando...' : editingClientId ? "Salvar alterações" : "Cadastrar cliente"}
             </Button>
           </DialogFooter>
         </DialogContent>

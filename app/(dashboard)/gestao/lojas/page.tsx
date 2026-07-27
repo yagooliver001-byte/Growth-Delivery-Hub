@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { PageHeader } from "@/components/page-header"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -22,89 +22,95 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { 
   Search, 
-  Plus, 
   MoreHorizontal, 
   Store, 
-  MapPin,
-  Clock,
   CheckCircle2,
   XCircle,
   Eye,
   Edit,
-  Trash2,
-  Link2
+  AlertTriangle,
+  Inbox,
+  RefreshCcw
 } from "lucide-react"
 import { TableSkeleton } from "@/components/loading-skeleton"
 
 interface Loja {
   id: string
-  nome: string
-  cliente: string
-  endereco: string
-  plataforma: string
-  status: "ativa" | "inativa" | "pendente"
-  faturamento: number
-  pedidos: number
-  ultimaSincronizacao: string
+  name: string
+  ifood_merchant_id: string | null
+  status: string
+  source: string
+  organization_id: string
+  updated_at: string
 }
 
-const mockLojas: Loja[] = [
-  { id: "1", nome: "Pizzaria Bella Napoli - Centro", cliente: "Pizzaria Bella Napoli", endereco: "Rua das Flores, 123 - Centro", plataforma: "iFood", status: "ativa", faturamento: 45000, pedidos: 890, ultimaSincronizacao: "Há 5 min" },
-  { id: "2", nome: "Pizzaria Bella Napoli - Zona Sul", cliente: "Pizzaria Bella Napoli", endereco: "Av. Paulista, 456 - Zona Sul", plataforma: "iFood", status: "ativa", faturamento: 52000, pedidos: 1020, ultimaSincronizacao: "Há 3 min" },
-  { id: "3", nome: "Pizzaria Bella Napoli - Zona Norte", cliente: "Pizzaria Bella Napoli", endereco: "Rua Norte, 789 - Zona Norte", plataforma: "Rappi", status: "ativa", faturamento: 28000, pedidos: 540, ultimaSincronizacao: "Há 10 min" },
-  { id: "4", nome: "Burger House - Matriz", cliente: "Burger House", endereco: "Av. Brasil, 1000 - Centro", plataforma: "iFood", status: "inativa", faturamento: 0, pedidos: 0, ultimaSincronizacao: "Há 3 dias" },
-  { id: "5", nome: "Sushi Express - Shopping", cliente: "Sushi Express", endereco: "Shopping Center, Loja 45", plataforma: "iFood", status: "ativa", faturamento: 67000, pedidos: 1340, ultimaSincronizacao: "Há 2 min" },
-  { id: "6", nome: "Sushi Express - Delivery", cliente: "Sushi Express", endereco: "Rua Japão, 200 - Liberdade", plataforma: "99Food", status: "pendente", faturamento: 0, pedidos: 0, ultimaSincronizacao: "Nunca" },
-  { id: "7", nome: "Açaí da Terra", cliente: "Açaí da Terra", endereco: "Rua Amazônia, 50 - Centro", plataforma: "iFood", status: "ativa", faturamento: 32000, pedidos: 780, ultimaSincronizacao: "Há 8 min" },
-  { id: "8", nome: "Churrascaria Gaúcha - Matriz", cliente: "Churrascaria Gaúcha", endereco: "Av. Rio Grande, 500", plataforma: "iFood", status: "ativa", faturamento: 89000, pedidos: 620, ultimaSincronizacao: "Há 1 min" },
-  { id: "9", nome: "Churrascaria Gaúcha - Filial", cliente: "Churrascaria Gaúcha", endereco: "Rua Sul, 300 - Zona Sul", plataforma: "iFood", status: "ativa", faturamento: 67000, pedidos: 480, ultimaSincronizacao: "Há 4 min" },
-]
-
-const statusConfig = {
-  ativa: { label: "Ativa", color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20", icon: CheckCircle2 },
-  inativa: { label: "Inativa", color: "bg-red-500/10 text-red-500 border-red-500/20", icon: XCircle },
-  pendente: { label: "Pendente", color: "bg-amber-500/10 text-amber-500 border-amber-500/20", icon: Clock },
+const statusConfig: Record<string, { label: string; color: string; icon: typeof CheckCircle2 }> = {
+  active: { label: "Ativa", color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/20", icon: CheckCircle2 },
+  inactive: { label: "Inativa", color: "bg-red-500/10 text-red-500 border-red-500/20", icon: XCircle },
 }
 
 export default function LojasPage() {
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [searchTerm, setSearchTerm] = useState("")
   const [lojas, setLojas] = useState<Loja[]>([])
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setLojas(mockLojas)
+  const fetchLojas = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/stores')
+      const data = await res.json()
+      if (data.status === 'success') {
+        setLojas(data.stores)
+      } else {
+        throw new Error(data.message || 'Falha ao carregar lojas')
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao carregar lojas.')
+    } finally {
       setLoading(false)
-    }, 1000)
-    return () => clearTimeout(timer)
+    }
   }, [])
 
+  useEffect(() => {
+    void fetchLojas()
+  }, [fetchLojas])
+
   const filteredLojas = lojas.filter(loja =>
-    loja.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    loja.cliente.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    loja.endereco.toLowerCase().includes(searchTerm.toLowerCase())
+    loja.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (loja.ifood_merchant_id ?? '').toLowerCase().includes(searchTerm.toLowerCase())
   )
 
   const stats = {
     total: lojas.length,
-    ativas: lojas.filter(l => l.status === "ativa").length,
-    inativas: lojas.filter(l => l.status === "inativa").length,
-    pendentes: lojas.filter(l => l.status === "pendente").length,
+    ativas: lojas.filter(l => l.status === "active").length,
+    inativas: lojas.filter(l => l.status !== "active").length,
   }
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value)
+  const formatDate = (dateStr: string) => {
+    try {
+      return new Intl.DateTimeFormat("pt-BR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(new Date(dateStr))
+    } catch {
+      return '—'
+    }
   }
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Lojas"
-        description="Gerencie as lojas vinculadas aos clientes"
+        description="Gerencie as lojas vinculadas à sua organização"
       />
 
       {/* Stats Cards */}
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-3">
         <Card className="bg-card border-border">
           <CardContent className="p-4">
             <div className="flex items-center gap-3">
@@ -144,19 +150,6 @@ export default function LojasPage() {
             </div>
           </CardContent>
         </Card>
-        <Card className="bg-card border-border">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-amber-500/10">
-                <Clock className="h-5 w-5 text-amber-500" />
-              </div>
-              <div>
-                <p className="text-sm text-muted-foreground">Pendentes</p>
-                <p className="text-2xl font-bold">{stats.pendentes}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
       </div>
 
       {/* Lojas Table */}
@@ -173,78 +166,71 @@ export default function LojasPage() {
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
             </div>
-            <Button className="bg-primary hover:bg-primary/90">
-              <Link2 className="h-4 w-4 mr-2" />
-              Vincular Loja
+            <Button variant="outline" onClick={() => void fetchLojas()} disabled={loading}>
+              <RefreshCcw className="h-4 w-4 mr-2" />
+              Atualizar
             </Button>
           </div>
         </CardHeader>
         <CardContent>
           {loading ? (
-            <TableSkeleton rows={6} columns={7} />
+            <TableSkeleton rows={6} columns={5} />
+          ) : error ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <AlertTriangle className="h-10 w-10 text-red-500 mb-3" />
+              <p className="text-sm text-red-500 mb-2">{error}</p>
+              <Button variant="outline" size="sm" onClick={() => void fetchLojas()}>
+                Tentar novamente
+              </Button>
+            </div>
+          ) : filteredLojas.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <Inbox className="h-10 w-10 text-muted-foreground mb-3" />
+              <p className="text-sm text-muted-foreground">
+                {searchTerm ? 'Nenhuma loja encontrada para essa busca.' : 'Nenhuma loja cadastrada ainda.'}
+              </p>
+              {!searchTerm && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Conecte uma loja na seção de Integrações para começar.
+                </p>
+              )}
+            </div>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow className="border-border hover:bg-transparent">
                   <TableHead>Loja</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Plataforma</TableHead>
+                  <TableHead>Fonte</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead className="text-right">Faturamento</TableHead>
-                  <TableHead className="text-right">Pedidos</TableHead>
-                  <TableHead className="text-right">Ações</TableHead>
+                  <TableHead>Merchant ID</TableHead>
+                  <TableHead className="text-right">Atualizado em</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredLojas.map((loja) => {
-                  const StatusIcon = statusConfig[loja.status].icon
+                  const config = statusConfig[loja.status] ?? statusConfig.active
+                  const StatusIcon = config.icon
                   return (
                     <TableRow key={loja.id} className="border-border">
                       <TableCell>
-                        <div>
-                          <p className="font-medium">{loja.nome}</p>
-                          <div className="flex items-center gap-1 text-xs text-muted-foreground">
-                            <MapPin className="h-3 w-3" />
-                            <span>{loja.endereco}</span>
-                          </div>
-                        </div>
+                        <p className="font-medium">{loja.name}</p>
                       </TableCell>
-                      <TableCell className="text-muted-foreground">{loja.cliente}</TableCell>
                       <TableCell>
-                        <Badge variant="outline" className="bg-muted/50">
-                          {loja.plataforma}
+                        <Badge variant="outline" className="bg-muted/50 capitalize">
+                          {loja.source || 'manual'}
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={statusConfig[loja.status].color}>
+                        <Badge variant="outline" className={config.color}>
                           <StatusIcon className="h-3 w-3 mr-1" />
-                          {statusConfig[loja.status].label}
+                          {config.label}
                         </Badge>
                       </TableCell>
-                      <TableCell className="text-right font-medium">{formatCurrency(loja.faturamento)}</TableCell>
-                      <TableCell className="text-right">{loja.pedidos.toLocaleString("pt-BR")}</TableCell>
-                      <TableCell className="text-right">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8">
-                              <MoreHorizontal className="h-4 w-4" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="bg-card border-border">
-                            <DropdownMenuItem className="cursor-pointer">
-                              <Eye className="h-4 w-4 mr-2" />
-                              Ver detalhes
-                            </DropdownMenuItem>
-                            <DropdownMenuItem className="cursor-pointer">
-                              <Edit className="h-4 w-4 mr-2" />
-                              Editar
-                            </DropdownMenuItem>
-                            <DropdownMenuItem className="cursor-pointer text-red-500 focus:text-red-500">
-                              <Trash2 className="h-4 w-4 mr-2" />
-                              Desvincular
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                      <TableCell className="text-muted-foreground font-mono text-xs">
+                        {loja.ifood_merchant_id ? loja.ifood_merchant_id.slice(0, 12) + '...' : '—'}
+                      </TableCell>
+                      <TableCell className="text-right text-muted-foreground text-sm">
+                        {formatDate(loja.updated_at)}
                       </TableCell>
                     </TableRow>
                   )

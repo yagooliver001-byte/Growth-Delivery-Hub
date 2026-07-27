@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { getCurrentOrganizationId } from '@/lib/get-current-organization'
 import { NextRequest, NextResponse } from 'next/server'
 
@@ -18,6 +19,12 @@ export async function GET(request: NextRequest) {
     if (!organizationId) {
       return NextResponse.json({ status: 'error', message: 'Nenhuma organização ativa encontrada' }, { status: 400 })
     }
+
+    // Cliente admin para queries em tabelas com RLS restritivo (mesmo padrão de /api/stores)
+    const supabaseAdmin = createSupabaseClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    )
 
     // 1. Buscar métricas do período atual
     let query = supabase
@@ -39,12 +46,12 @@ export async function GET(request: NextRequest) {
     const ordersCount = orders.length
     const avgTicket = ordersCount > 0 ? revenue / ordersCount : 0
 
-    // 3. Buscar contagem de lojas
-    let storeQuery = supabase
+    // 3. Buscar contagem de lojas (via admin, isolado por organizationId já validado)
+    let storeQuery = supabaseAdmin
       .from('stores')
       .select('id', { count: 'exact', head: true })
       .eq('organization_id', organizationId)
-      .eq('status', 'active')
+      .eq('is_active', true)
     if (storeIds.length > 0) {
       storeQuery = storeQuery.in('id', storeIds)
     }
